@@ -39,7 +39,10 @@ try {
 
     if (-not $Notes) { $Notes = "TMS Multiplayer $version" }
     $body = "$Notes`n`n**New install:** download ``TMSMultiplayer-$version.zip`` and follow INSTALL.txt inside.`n**Already installed:** the mod updates itself on the next game start; restart once more to load it."
-    & $gh release create $tag $zip $dll --title "TMS Multiplayer $version" --notes $body
-    if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+    # Notes go through a file: Windows PowerShell mangles quotes in arguments to native programs.
+    $notesFile = "$root\dist\release-notes.md"
+    [IO.File]::WriteAllText($notesFile, $body, (New-Object Text.UTF8Encoding $false))
+    & $gh release create $tag $zip $dll --title "TMS Multiplayer $version" --notes-file $notesFile
+    if ($LASTEXITCODE -ne 0) { throw "gh release create failed (tag $tag is already pushed; rerun just this gh command)" }
     Write-Host "Released $tag"
 } finally { Pop-Location }
