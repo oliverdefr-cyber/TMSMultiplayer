@@ -12,7 +12,7 @@ namespace TMSMultiplayer
     {
         public const string Guid = "tmsmp.multiplayer";
         public const string Name = "TMS Multiplayer";
-        public const string Version = "0.1.2";
+        public const string Version = "0.1.3";
 
         internal static ManualLogSource Log;
         internal static ConfigEntry<KeyCode> MenuKey;
@@ -45,6 +45,7 @@ namespace TMSMultiplayer
             root.hideFlags = HideFlags.HideAndDontSave;
             root.AddComponent<Session>();
             root.AddComponent<MultiplayerUI>();
+            root.AddComponent<GameFixes>();
             root.AddComponent<Updater>().PluginPath = Info.Location;
 
             Log.LogInfo($"{Name} {Version} loaded. Press {MenuKey.Value} in game to open the multiplayer window.");

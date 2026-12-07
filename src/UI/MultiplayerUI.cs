@@ -2,6 +2,7 @@ using Com.DeGenerals.TankMechanicSimulator;
 using Steamworks;
 using TMSMultiplayer.Net;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace TMSMultiplayer.UI
 {
@@ -18,43 +19,82 @@ namespace TMSMultiplayer.UI
         private string _chatInput = "";
         private bool _focusChat;
 
+        // State captured when the window took over input. Restored only for the same player in the same
+        // scene: restoring main-menu state after a level load left players stuck (unlocked cursor /
+        // DisableInput) until the game happened to reset it.
+        private PlayerManager _heldPlayer;
+        private bool _prevDisableInput;
         private CursorLockMode _prevLock;
         private bool _prevCursorVisible;
-        private bool _prevDisableInput;
+        private int _sceneAtOpen = -1;
+
+        private void OnEnable() => SceneManager.sceneLoaded += OnSceneLoaded;
+        private void OnDisable() => SceneManager.sceneLoaded -= OnSceneLoaded;
+
+        private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            // Never carry the window (and its input lock) across a level load.
+            if (_open && mode == LoadSceneMode.Single) Close();
+        }
 
         private void Update()
         {
-            if (Input.GetKeyDown(Plugin.MenuKey.Value)) Toggle();
+            if (Input.GetKeyDown(Plugin.MenuKey.Value))
+            {
+                if (_open) Close();
+                else Open();
+            }
         }
 
         private void LateUpdate()
         {
             if (!_open) return;
+
+            var pm = PlayerManager.Instance;
+            if (pm == null) return; // main menu: cursor is already free, nothing to hold
+
+            if (_heldPlayer != pm)
+            {
+                _heldPlayer = pm;
+                _prevDisableInput = pm.DisableInput;
+                _prevLock = Cursor.lockState;
+                _prevCursorVisible = Cursor.visible;
+            }
+
             // The game re-locks the cursor and re-enables input on its own; keep them released while open.
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
-            var pm = PlayerManager.Instance;
-            if (pm != null) pm.DisableInput = true;
+            pm.DisableInput = true;
         }
 
-        private void Toggle()
+        private void Open()
         {
-            _open = !_open;
+            _open = true;
+            _heldPlayer = null;
+            _sceneAtOpen = SceneManager.GetActiveScene().handle;
+            _focusChat = true;
+        }
+
+        private void Close()
+        {
+            _open = false;
+            GUI.FocusControl(null);
+
             var pm = PlayerManager.Instance;
-            if (_open)
+            bool sameContext = _heldPlayer != null && _heldPlayer == pm
+                               && SceneManager.GetActiveScene().handle == _sceneAtOpen;
+            if (sameContext)
             {
-                _prevLock = Cursor.lockState;
-                _prevCursorVisible = Cursor.visible;
-                _prevDisableInput = pm != null && pm.DisableInput;
-                _focusChat = true;
-            }
-            else
-            {
+                pm.DisableInput = _prevDisableInput;
                 Cursor.lockState = _prevLock;
                 Cursor.visible = _prevCursorVisible;
-                if (pm != null) pm.DisableInput = _prevDisableInput;
-                GUI.FocusControl(null);
             }
+            else if (_heldPlayer != null && _heldPlayer == pm)
+            {
+                // Same player but something else changed: just give input back.
+                pm.DisableInput = false;
+            }
+            _heldPlayer = null;
         }
 
         private void OnGUI()
