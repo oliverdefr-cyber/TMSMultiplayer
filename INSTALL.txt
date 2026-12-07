@@ -20,6 +20,13 @@ Playing together
 - You see each other when you are on the same map. Tanks, parts and money
   are NOT shared yet; everyone keeps their own save.
 
+Updates
+-------
+Automatic. On game start the mod checks GitHub for a newer release, downloads
+it and shows "updated to ... restart the game". Restart once and you're on the
+new version. To turn this off, set AutoUpdate = false in
+BepInEx\config\tmsmp.multiplayer.cfg (the file appears after the first start).
+
 Uninstall
 ---------
 Delete winhttp.dll, doorstop_config.ini, .doorstop_version, changelog.txt

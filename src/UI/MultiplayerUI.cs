@@ -64,6 +64,20 @@ namespace TMSMultiplayer.UI
 
             if (_open) _window = GUILayout.Window(WindowId, _window, DrawWindow, "TMS Multiplayer " + Plugin.Version);
             else DrawOverlay(s);
+
+            if (Updater.NoticeVisible) DrawUpdateNotice();
+        }
+
+        private static void DrawUpdateNotice()
+        {
+            var rect = new Rect(Screen.width / 2f - 300f, 12f, 600f, 26f);
+            var prev = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.7f);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            var style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter };
+            GUI.Label(rect, Updater.Notice, style);
+            GUI.color = prev;
         }
 
         private void DrawWindow(int id)
@@ -82,6 +96,7 @@ namespace TMSMultiplayer.UI
             }
 
             GUILayout.Label(s.Status);
+            if (Updater.Notice != null) GUILayout.Label(Updater.Notice);
             GUILayout.Space(4);
 
             if (!s.Ready)

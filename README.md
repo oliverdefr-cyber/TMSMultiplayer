@@ -7,9 +7,13 @@ same map (placeholder avatars with name tags, posture and flashlight), and text 
 runs their own world and save; nothing about tanks, parts or money is synced yet.
 
 ## Install (players)
-1. Install BepInEx 5 x64 (`BepInEx_win_x64_5.4.23.x`) into the game folder.
-2. Copy `TMSMultiplayer.dll` into `BepInEx\plugins\TMSMultiplayer\`.
-3. Everyone in a lobby needs the same mod version.
+Download `TMSMultiplayer-x.y.z.zip` from the [latest release](https://github.com/oliverdefr-cyber/TMSMultiplayer/releases/latest)
+and extract it into the game folder (BepInEx is included). See `INSTALL.txt` inside.
+
+After that the mod **updates itself**: on game start it checks the latest release, downloads the
+`TMSMultiplayer.dll` asset, verifies it against the SHA-256 digest GitHub reports, and swaps it in.
+The new version loads on the next start. Disable with `AutoUpdate = false` in
+`BepInEx\config\tmsmp.multiplayer.cfg`.
 
 ## Play
 - `F7` opens the multiplayer window (key is configurable in `BepInEx\config\tmsmp.multiplayer.cfg`).
@@ -28,6 +32,14 @@ dotnet build -c Release
 The build copies the DLL into `BepInEx\plugins\TMSMultiplayer\`. If the game lives somewhere else,
 pass `-p:GameDir="D:\path\to\TankMechanicSimulator"`. Pass `-p:Deploy=false` to skip the copy.
 
+## Release
+1. Bump `Version` in `src/Plugin.cs`, commit.
+2. `powershell -ExecutionPolicy Bypass -File release.ps1 -Notes "What changed"`
+
+It builds, packs the zip, tags `vX.Y.Z`, pushes, and creates the GitHub release with two assets: the
+zip (new installs) and the bare `TMSMultiplayer.dll` (auto-updater). Needs `gh auth login` once.
+Keep `Protocol.Version` unchanged unless the wire format changes; lobbies reject mismatched protocols.
+
 ## Architecture
 | File | Role |
 |---|---|
@@ -38,7 +50,8 @@ pass `-p:GameDir="D:\path\to\TankMechanicSimulator"`. Pass `-p:Deploy=false` to 
 | `src/Session.cs` | Glue: full-mesh presence broadcast at `SendRate` Hz, chat, remote lifecycle |
 | `src/Presence/LocalPlayer.cs` | Reads `PlayerManager.Instance` (character controller, camera, posture) |
 | `src/Presence/RemotePlayer.cs` | Avatar + 100 ms snapshot interpolation |
-| `src/UI/MultiplayerUI.cs` | IMGUI window + chat overlay |
+| `src/UI/MultiplayerUI.cs` | IMGUI window + chat overlay + update notice |
+| `src/Updater.cs` | GitHub-release auto-updater (SHA-256 verified, rename-swap of the loaded DLL) |
 
 Game hooks used (namespace `Com.DeGenerals.TankMechanicSimulator`): `PlayerManager.Instance`,
 `CharacterControllerReference`, `CameraReference`, `FPPControlsOn`, `CurrentPostureMode`,

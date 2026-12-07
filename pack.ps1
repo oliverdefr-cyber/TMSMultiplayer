@@ -38,4 +38,7 @@ try {
     }
 } finally { $archive.Dispose() }
 Remove-Item $stage -Recurse -Force
+
+# Bare DLL: the release asset the in-mod updater downloads.
+Copy-Item "$root\bin\Release\net472\TMSMultiplayer.dll" (Join-Path $root "dist\TMSMultiplayer.dll") -Force
 Write-Host "Packed $zip"

@@ -12,13 +12,15 @@ namespace TMSMultiplayer
     {
         public const string Guid = "tmsmp.multiplayer";
         public const string Name = "TMS Multiplayer";
-        public const string Version = "0.1.0";
+        public const string Version = "0.1.1";
 
         internal static ManualLogSource Log;
         internal static ConfigEntry<KeyCode> MenuKey;
         internal static ConfigEntry<int> MaxPlayers;
         internal static ConfigEntry<float> SendRate;
         internal static ConfigEntry<bool> ShowNameTags;
+        internal static ConfigEntry<bool> AutoUpdate;
+        internal static ConfigEntry<string> UpdateRepo;
 
         private void Awake()
         {
@@ -26,6 +28,10 @@ namespace TMSMultiplayer
 
             MenuKey = Config.Bind("General", "MenuKey", KeyCode.F7,
                 "Key that opens the multiplayer window.");
+            AutoUpdate = Config.Bind("Updates", "AutoUpdate", true,
+                "On game start, download the latest release from GitHub if it is newer. Applies on the next start.");
+            UpdateRepo = Config.Bind("Updates", "Repository", "oliverdefr-cyber/TMSMultiplayer",
+                "GitHub owner/repo whose latest release is used for updates.");
             ShowNameTags = Config.Bind("General", "ShowNameTags", true,
                 "Show Steam names above other players.");
             MaxPlayers = Config.Bind("Lobby", "MaxPlayers", 4,
@@ -39,6 +45,7 @@ namespace TMSMultiplayer
             root.hideFlags = HideFlags.HideAndDontSave;
             root.AddComponent<Session>();
             root.AddComponent<MultiplayerUI>();
+            root.AddComponent<Updater>().PluginPath = Info.Location;
 
             Log.LogInfo($"{Name} {Version} loaded. Press {MenuKey.Value} in game to open the multiplayer window.");
         }
