@@ -16,6 +16,8 @@ function Find-Tool($name, $fallbacks) {
 }
 $git = Find-Tool git @("$env:LOCALAPPDATA\GitHubDesktop\app-*\resources\app\git\cmd\git.exe")
 $gh  = Find-Tool gh  @("C:\Program Files\GitHub CLI\gh.exe")
+# gh shells out to git and needs it on PATH (GitHub Desktop's git isn't by default).
+$env:PATH = (Split-Path $git) + ";" + $env:PATH
 
 $version = (Select-String -Path "$root\src\Plugin.cs" -Pattern 'Version = "([^"]+)"').Matches[0].Groups[1].Value
 $tag = "v$version"
