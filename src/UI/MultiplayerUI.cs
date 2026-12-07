@@ -19,11 +19,11 @@ namespace TMSMultiplayer.UI
         private string _chatInput = "";
         private bool _focusChat;
 
-        // State captured when the window took over input. Restored only for the same player in the same
-        // scene: restoring main-menu state after a level load left players stuck (unlocked cursor /
-        // DisableInput) until the game happened to reset it.
+        // While open, input is blocked through FirstPersonController.AllowInput, the flag the game itself
+        // gates movement and mouse look with. (PlayerManager.DisableInput is NOT a live flag: the game only
+        // reads it inside EnableFPPControls, so setting it froze players until the next pause/unpause.)
+        // Cursor state is restored only for the same player in the same scene.
         private PlayerManager _heldPlayer;
-        private bool _prevDisableInput;
         private CursorLockMode _prevLock;
         private bool _prevCursorVisible;
         private int _sceneAtOpen = -1;
@@ -56,15 +56,15 @@ namespace TMSMultiplayer.UI
             if (_heldPlayer != pm)
             {
                 _heldPlayer = pm;
-                _prevDisableInput = pm.DisableInput;
                 _prevLock = Cursor.lockState;
                 _prevCursorVisible = Cursor.visible;
             }
 
-            // The game re-locks the cursor and re-enables input on its own; keep them released while open.
+            // The game re-locks the cursor and re-allows input on its own; keep both released while open.
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
-            pm.DisableInput = true;
+            var fpc = pm.FirstPersonControllerReference;
+            if (fpc != null) fpc.AllowInput = false;
         }
 
         private void Open()
@@ -81,18 +81,17 @@ namespace TMSMultiplayer.UI
             GUI.FocusControl(null);
 
             var pm = PlayerManager.Instance;
-            bool sameContext = _heldPlayer != null && _heldPlayer == pm
-                               && SceneManager.GetActiveScene().handle == _sceneAtOpen;
-            if (sameContext)
+            if (_heldPlayer != null && _heldPlayer == pm)
             {
-                pm.DisableInput = _prevDisableInput;
-                Cursor.lockState = _prevLock;
-                Cursor.visible = _prevCursorVisible;
-            }
-            else if (_heldPlayer != null && _heldPlayer == pm)
-            {
-                // Same player but something else changed: just give input back.
-                pm.DisableInput = false;
+                // Hand input back exactly as the game's ManageCameraControls would set it now.
+                var fpc = pm.FirstPersonControllerReference;
+                if (fpc != null) fpc.AllowInput = fpc.enabled && !pm.DisableInput;
+
+                if (SceneManager.GetActiveScene().handle == _sceneAtOpen)
+                {
+                    Cursor.lockState = _prevLock;
+                    Cursor.visible = _prevCursorVisible;
+                }
             }
             _heldPlayer = null;
         }
