@@ -17,7 +17,7 @@ namespace TMSMultiplayer.Net
     /// </summary>
     internal static class Protocol
     {
-        public const byte Version = 1;
+        public const byte Version = 2; // 2: PlayerState carries an optional VehicleState
         public const int MaxChatLength = 200;
 
         public static byte[] Build(MsgType type, System.Action<BinaryWriter> payload)
@@ -66,6 +66,7 @@ namespace TMSMultiplayer.Net
         public float Pitch;    // degrees, signed (-90 up .. 90 down)
         public byte Posture;   // PlayerPostureMode
         public PlayerFlags Flags;
+        public Vehicles.VehicleState Vehicle; // set while driving a jeep/quad
 
         public void Write(BinaryWriter w)
         {
@@ -78,6 +79,8 @@ namespace TMSMultiplayer.Net
             w.Write(Pitch);
             w.Write(Posture);
             w.Write((byte)Flags);
+            w.Write(Vehicle != null);
+            Vehicle?.Write(w);
         }
 
         public static PlayerState Read(BinaryReader r)
@@ -90,6 +93,7 @@ namespace TMSMultiplayer.Net
             s.Pitch = r.ReadSingle();
             s.Posture = r.ReadByte();
             s.Flags = (PlayerFlags)r.ReadByte();
+            if (r.ReadBoolean()) s.Vehicle = Vehicles.VehicleState.Read(r);
             return s;
         }
     }

@@ -27,9 +27,18 @@ namespace TMSMultiplayer
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
+            StartCoroutine(ScanVehiclesSoon());
+
             if (InitializedField == null) return; // game changed; do nothing rather than guess
             if (_running != null) StopCoroutine(_running);
             _running = StartCoroutine(RepairControllerManager());
+        }
+
+        // Clone parked jeeps/quads into ghost templates while nobody sits in them.
+        private static IEnumerator ScanVehiclesSoon()
+        {
+            yield return new WaitForSecondsRealtime(3f);
+            Vehicles.VehicleTemplates.Scan();
         }
 
         private IEnumerator RepairControllerManager()

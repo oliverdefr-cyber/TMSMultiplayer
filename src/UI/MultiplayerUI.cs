@@ -158,6 +158,9 @@ namespace TMSMultiplayer.UI
                 GUILayout.EndHorizontal();
             }
 
+            if (s.Ready && GUILayout.Button(s.EchoEnabled ? "Stop echo test" : "Echo test: show my own ghost"))
+                s.ToggleEcho();
+
             GUILayout.Space(6);
             GUILayout.Label("Chat");
             _chatScroll = GUILayout.BeginScrollView(_chatScroll, GUILayout.Height(170));

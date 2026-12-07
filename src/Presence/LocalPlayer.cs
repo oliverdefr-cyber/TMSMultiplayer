@@ -1,5 +1,7 @@
+using System.Collections.Generic;
 using Com.DeGenerals.TankMechanicSimulator;
 using TMSMultiplayer.Net;
+using TMSMultiplayer.Vehicles;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -62,8 +64,27 @@ namespace TMSMultiplayer.Presence
             var light = pm.FlashLightReference;
             if (light != null && light.enabled && light.gameObject.activeInHierarchy) s.Flags |= PlayerFlags.Flashlight;
 
+            var vc = pm.IsVehicleMode ? pm.CurrentVehicle : null;
+            if (vc != null)
+            {
+                if (vc != _rigVehicle)
+                {
+                    _rigVehicle = vc;
+                    _rigParts = VehicleRig.CollectParts(vc);
+                }
+                s.Vehicle = VehicleRig.Capture(vc, _rigParts);
+            }
+            else
+            {
+                _rigVehicle = null;
+                _rigParts = null;
+            }
+
             s.HasBody = true;
             return s;
         }
+
+        private static global::VehicleController _rigVehicle;
+        private static List<Transform> _rigParts;
     }
 }

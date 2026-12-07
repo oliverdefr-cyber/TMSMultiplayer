@@ -52,16 +52,17 @@ namespace TMSMultiplayer
             _transport.Poll();
 
             float now = Time.unscaledTime;
-            if (Lobby.InLobby && Remotes.Count > 0 && now >= _nextSend)
-            {
-                _nextSend = now + 1f / Plugin.SendRate.Value;
-                BroadcastState();
-            }
+            bool due = now >= _nextSend;
+            if (due) _nextSend = now + 1f / Plugin.SendRate.Value;
 
-            if (Remotes.Count == 0) return;
+            if (Lobby.InLobby && Remotes.Count > 0 && due) BroadcastState();
+            if (_echo != null && due) PushEcho(now);
+
+            if (Remotes.Count == 0 && _echo == null) return;
             var scene = LocalPlayer.SceneName;
             var cam = LocalPlayer.Camera;
             foreach (var r in Remotes.Values) r.Tick(now, scene, cam);
+            _echo?.Tick(now, scene, cam);
         }
 
         // Never call SteamManager.Initialized / _Instance: if the game's SteamManager doesn't exist yet,
@@ -129,6 +130,36 @@ namespace TMSMultiplayer
             AddLine(SteamFriends.GetPersonaName(), text);
             var data = Protocol.Build(MsgType.Chat, w => w.Write(text));
             foreach (var r in Remotes.Values) _transport.Send(r.Id, data, reliable: true);
+        }
+
+        // ---- solo test: echo your own state as a remote player, offset to the side -------------------
+
+        private RemotePlayer _echo;
+        public bool EchoEnabled => _echo != null;
+
+        public void ToggleEcho()
+        {
+            if (_echo != null)
+            {
+                _echo.Destroy();
+                _echo = null;
+                return;
+            }
+            _echo = new RemotePlayer(SteamUser.GetSteamID(), "Echo (you)");
+        }
+
+        private void PushEcho(float now)
+        {
+            // Full round trip through the wire format, exactly like a real peer's packet.
+            var data = Protocol.Build(MsgType.State, LocalPlayer.Capture().Write);
+            using (var r = new BinaryReader(new MemoryStream(data), Encoding.UTF8))
+            {
+                r.ReadByte(); r.ReadByte(); // version, type
+                var s = PlayerState.Read(r);
+                s.Feet += Quaternion.Euler(0f, s.Yaw, 0f) * Vector3.right * 2f;
+                if (s.Vehicle != null) s.Vehicle.Position += s.Vehicle.Rotation * Vector3.right * 4f;
+                _echo.Push(s, now);
+            }
         }
 
         // ---- lobby events -----------------------------------------------------------------------

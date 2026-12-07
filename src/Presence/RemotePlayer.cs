@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Steamworks;
 using TMSMultiplayer.Net;
+using TMSMultiplayer.Vehicles;
 using UnityEngine;
 
 namespace TMSMultiplayer.Presence
@@ -29,6 +30,7 @@ namespace TMSMultiplayer.Presence
         private Transform _body, _head, _label;
         private TextMesh _labelText;
         private Light _flashlight;
+        private VehicleGhost _ghost;
 
         public RemotePlayer(CSteamID id, string name)
         {
@@ -57,13 +59,29 @@ namespace TMSMultiplayer.Presence
             if (!visible)
             {
                 if (_root != null && _root.activeSelf) _root.SetActive(false);
+                _ghost?.Hide();
                 return;
             }
 
             if (_root == null) Build();
             if (!_root.activeSelf) _root.SetActive(true);
 
-            Apply(Sample(now - InterpolationDelay));
+            var s = Sample(now - InterpolationDelay);
+            if (s.Vehicle != null && EnsureGhost(s.Vehicle.Key))
+            {
+                // Driving: the vehicle ghost (with the game's own driver model) replaces the capsule.
+                _ghost.Apply(s.Vehicle);
+                _body.gameObject.SetActive(false);
+                _head.gameObject.SetActive(false);
+                _label.position = _ghost.Transform.position + Vector3.up * 2.6f;
+            }
+            else
+            {
+                _ghost?.Hide();
+                _body.gameObject.SetActive(true);
+                _head.gameObject.SetActive(true);
+                Apply(s);
+            }
 
             if (_label != null)
             {
@@ -94,6 +112,7 @@ namespace TMSMultiplayer.Presence
                 s.Height = Mathf.Lerp(a.State.Height, b.State.Height, k);
                 s.Yaw = Mathf.LerpAngle(a.State.Yaw, b.State.Yaw, k);
                 s.Pitch = Mathf.Lerp(a.State.Pitch, b.State.Pitch, k);
+                s.Vehicle = VehicleState.Lerp(a.State.Vehicle, b.State.Vehicle, k);
                 return s;
             }
             return _snapshots[last].State;
@@ -195,10 +214,20 @@ namespace TMSMultiplayer.Presence
             return null;
         }
 
+        private bool EnsureGhost(string key)
+        {
+            if (_ghost != null && _ghost.Key == key) return true;
+            _ghost?.Destroy();
+            _ghost = VehicleGhost.Create(key); // null if this map has no copy of that vehicle to clone
+            return _ghost != null;
+        }
+
         public void Destroy()
         {
             if (_root != null) Object.Destroy(_root);
             _root = null;
+            _ghost?.Destroy();
+            _ghost = null;
         }
     }
 }
