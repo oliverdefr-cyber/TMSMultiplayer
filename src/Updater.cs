@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.IO;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -26,9 +27,37 @@ namespace TMSMultiplayer
         public string PluginPath;
 
 #pragma warning disable 0649 // fields are filled by JsonUtility
-        [Serializable] private class Release { public string tag_name; public bool draft; public bool prerelease; public Asset[] assets; }
-        [Serializable] private class Asset { public string name; public string browser_download_url; public long size; public string digest; }
+        [Serializable] private class Release { public string tag_name; public bool draft; public bool prerelease; }
 #pragma warning restore 0649
+
+        private sealed class Asset { public string Url; public long Size; public string Digest; }
+
+        // JsonUtility silently returns no assets[] for this runtime-loaded assembly, so the asset is read
+        // from the raw JSON. In GitHub's asset object, size and digest sit between "name" and
+        // "browser_download_url" (only the nested uploader object is in between, which has neither).
+        private static Asset FindAsset(string json, string repo, string tag)
+        {
+            var m = Regex.Match(json,
+                "\"name\"\\s*:\\s*\"" + Regex.Escape(AssetName) + "\"(?<body>.*?)\"browser_download_url\"\\s*:\\s*\"(?<url>[^\"]+)\"",
+                RegexOptions.Singleline);
+            if (!m.Success) return null;
+
+            var body = m.Groups["body"].Value;
+            var size = Regex.Match(body, "\"size\"\\s*:\\s*(\\d+)");
+            var digest = Regex.Match(body, "\"digest\"\\s*:\\s*\"sha256:([0-9a-fA-F]{64})\"");
+            var url = m.Groups["url"].Value;
+
+            // Only ever download this repo's own release asset.
+            var expectedPrefix = $"https://github.com/{repo}/releases/download/{tag}/";
+            if (!url.StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase)) return null;
+
+            return new Asset
+            {
+                Url = url,
+                Size = size.Success ? long.Parse(size.Groups[1].Value) : 0,
+                Digest = digest.Success ? digest.Groups[1].Value.ToLowerInvariant() : null,
+            };
+        }
 
         private static void SetNotice(string text)
         {
@@ -46,7 +75,9 @@ namespace TMSMultiplayer
             yield return new WaitForSecondsRealtime(3f);
 
             Release release = null;
-            var api = $"https://api.github.com/repos/{Plugin.UpdateRepo.Value}/releases/latest";
+            string json = null;
+            var repo = Plugin.UpdateRepo.Value;
+            var api = $"https://api.github.com/repos/{repo}/releases/latest";
             using (var req = UnityWebRequest.Get(api))
             {
                 req.SetRequestHeader("User-Agent", "TMSMultiplayer-Updater");
@@ -64,7 +95,8 @@ namespace TMSMultiplayer
                     Plugin.Log.LogWarning($"Update check failed: {req.error}");
                     yield break;
                 }
-                try { release = JsonUtility.FromJson<Release>(req.downloadHandler.text); }
+                json = req.downloadHandler.text;
+                try { release = JsonUtility.FromJson<Release>(json); }
                 catch (Exception e) { Plugin.Log.LogWarning($"Update check: bad response ({e.Message})"); yield break; }
             }
 
@@ -76,13 +108,13 @@ namespace TMSMultiplayer
                 yield break;
             }
 
-            var asset = Array.Find(release.assets ?? new Asset[0], a => a.name == AssetName);
-            if (asset == null || asset.size <= 0 || asset.size > MaxAssetBytes)
+            var asset = FindAsset(json, repo, release.tag_name);
+            if (asset == null || asset.Size <= 0 || asset.Size > MaxAssetBytes)
             {
                 Plugin.Log.LogWarning($"Release {release.tag_name} has no usable {AssetName} asset.");
                 yield break;
             }
-            if (string.IsNullOrEmpty(asset.digest) || !asset.digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+            if (asset.Digest == null)
             {
                 Plugin.Log.LogWarning($"Release {release.tag_name}: GitHub reported no SHA-256 digest, not installing.");
                 yield break;
@@ -91,7 +123,7 @@ namespace TMSMultiplayer
             SetNotice($"TMS Multiplayer: downloading update {release.tag_name}...");
 
             byte[] bytes;
-            using (var req = UnityWebRequest.Get(asset.browser_download_url))
+            using (var req = UnityWebRequest.Get(asset.Url))
             {
                 req.SetRequestHeader("User-Agent", "TMSMultiplayer-Updater");
                 req.timeout = 60;
@@ -104,12 +136,12 @@ namespace TMSMultiplayer
                 bytes = req.downloadHandler.data;
             }
 
-            string expected = asset.digest.Substring("sha256:".Length).ToLowerInvariant();
+            string expected = asset.Digest;
             string actual = Sha256Hex(bytes);
-            if (bytes.Length != asset.size || actual != expected || bytes.Length < 2 || bytes[0] != 'M' || bytes[1] != 'Z')
+            if (bytes.Length != asset.Size || actual != expected || bytes.Length < 2 || bytes[0] != 'M' || bytes[1] != 'Z')
             {
                 SetNotice("TMS Multiplayer: update failed verification and was not installed.");
-                Plugin.Log.LogWarning($"Expected sha256 {expected} / {asset.size} bytes, got {actual} / {bytes.Length} bytes.");
+                Plugin.Log.LogWarning($"Expected sha256 {expected} / {asset.Size} bytes, got {actual} / {bytes.Length} bytes.");
                 yield break;
             }
 
