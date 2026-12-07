@@ -1,0 +1,32 @@
+TMS Multiplayer - install
+=========================
+
+1. In Steam, right-click Tank Mechanic Simulator > Manage > Browse local files.
+   This opens the game folder (the one with TankMechanicSimulator.exe in it).
+
+2. Extract EVERYTHING from this zip into that folder.
+   Afterwards the folder should contain winhttp.dll and a BepInEx folder
+   next to TankMechanicSimulator.exe. If Windows asks, choose "Replace".
+
+3. Start the game normally from Steam.
+
+Playing together
+----------------
+- Press F7 in game to open the multiplayer window.
+- One player clicks "Host a game", then "Invite friends".
+- The other accepts the Steam invite, or right-clicks the host in the
+  Steam friends list > "Join Game".
+- Both players need the same mod version. The Steam overlay must be enabled.
+- You see each other when you are on the same map. Tanks, parts and money
+  are NOT shared yet; everyone keeps their own save.
+
+Uninstall
+---------
+Delete winhttp.dll, doorstop_config.ini, .doorstop_version, changelog.txt
+and the BepInEx folder from the game folder.
+
+Problems?
+---------
+Send BepInEx\LogOutput.log from the game folder to whoever gave you this zip.
+
+Includes BepInEx 5.4.23.6 (LGPL-2.1, https://github.com/BepInEx/BepInEx).
