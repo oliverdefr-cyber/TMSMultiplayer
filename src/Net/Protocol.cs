@@ -9,6 +9,14 @@ namespace TMSMultiplayer.Net
         Hello = 1, // reliable: mod version handshake
         State = 2, // unreliable: player presence snapshot
         Chat = 3,  // reliable: chat line
+
+        // World handoff (all reliable). Client asks the lobby owner for its world; the owner streams a
+        // packed save in chunks, gated by acks so Steam's send buffer never overflows.
+        WorldRequest = 4, // client -> host: (empty)
+        WorldBegin = 5,   // host -> client: transferId:int, totalBytes:int, chunkCount:int
+        WorldChunk = 6,   // host -> client: transferId:int, index:int, length:int, bytes
+        WorldAck = 7,     // client -> host: transferId:int, received:int (chunks received so far)
+        WorldDeny = 8,    // host -> client: reason:string (client retries later)
     }
 
     /// <summary>
@@ -17,7 +25,7 @@ namespace TMSMultiplayer.Net
     /// </summary>
     internal static class Protocol
     {
-        public const byte Version = 2; // 2: PlayerState carries an optional VehicleState
+        public const byte Version = 3; // 2: PlayerState carries an optional VehicleState. 3: world handoff
         public const int MaxChatLength = 200;
 
         public static byte[] Build(MsgType type, System.Action<BinaryWriter> payload)

@@ -152,6 +152,7 @@ namespace TMSMultiplayer.UI
             else
             {
                 DrawPlayers(s);
+                DrawWorld(s);
                 GUILayout.BeginHorizontal();
                 if (GUILayout.Button("Invite friends")) s.Invite();
                 if (GUILayout.Button("Leave")) s.Leave();
@@ -160,6 +161,15 @@ namespace TMSMultiplayer.UI
 
             if (s.Ready && GUILayout.Button(s.EchoEnabled ? "Stop echo test" : "Echo test: show my own ghost"))
                 s.ToggleEcho();
+
+            var world = World.WorldSync.Instance;
+            if (world != null && !s.Lobby.InLobby)
+            {
+                if (world.ClientStatus != null) GUILayout.Label(world.ClientStatus);
+                GUI.enabled = world.CanSelfTest;
+                if (GUILayout.Button("World test: reload my world as a client would")) world.SelfTest();
+                GUI.enabled = true;
+            }
 
             GUILayout.Space(6);
             GUILayout.Label("Chat");
@@ -194,6 +204,26 @@ namespace TMSMultiplayer.UI
                 string version = r.ModVersion != null && r.ModVersion != Plugin.Version ? $" (v{r.ModVersion}!)" : "";
                 GUILayout.Label($"  {r.Name}{(r.Id == owner ? " [host]" : "")} - {where}{version}");
             }
+        }
+
+        private static void DrawWorld(Session s)
+        {
+            var world = World.WorldSync.Instance;
+            if (world == null) return;
+
+            if (s.Lobby.IsHost)
+            {
+                var status = world.HostStatus;
+                if (status != null) GUILayout.Label(status);
+                return;
+            }
+
+            if (world.ClientStatus != null) GUILayout.Label(world.ClientStatus);
+            GUI.enabled = !world.ClientBusy;
+            string label = World.WorldSync.InHostWorld ? "Reload host's world" : "Load host's world";
+            if (!World.GameWorld.InMenu) label += " (saves and goes to menu)";
+            if (GUILayout.Button(label)) world.RequestHostWorld();
+            GUI.enabled = true;
         }
 
         private static void DrawOverlay(Session s)

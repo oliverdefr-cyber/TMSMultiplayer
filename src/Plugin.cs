@@ -12,7 +12,7 @@ namespace TMSMultiplayer
     {
         public const string Guid = "tmsmp.multiplayer";
         public const string Name = "TMS Multiplayer";
-        public const string Version = "0.2.0";
+        public const string Version = "0.3.0";
 
         internal static ManualLogSource Log;
         internal static ConfigEntry<KeyCode> MenuKey;
@@ -21,6 +21,8 @@ namespace TMSMultiplayer
         internal static ConfigEntry<bool> ShowNameTags;
         internal static ConfigEntry<bool> AutoUpdate;
         internal static ConfigEntry<string> UpdateRepo;
+        internal static ConfigEntry<bool> AutoLoadHostWorld;
+        internal static ConfigEntry<int> OriginalProfileId;
 
         private void Awake()
         {
@@ -39,6 +41,11 @@ namespace TMSMultiplayer
             SendRate = Config.Bind("Network", "SendRate", 20f,
                 new ConfigDescription("Player position updates sent per second.", new AcceptableValueRange<float>(5f, 60f)));
 
+            AutoLoadHostWorld = Config.Bind("Co-op", "AutoLoadHostWorld", true,
+                "When you join someone's lobby from the main menu, load their world automatically.");
+            OriginalProfileId = Config.Bind("Internal", "OriginalProfileId", -1,
+                "Your own profile, selected again after playing in a host's world. Managed by the mod.");
+
             // Own root object so scene loads and BepInEx's manager object can't take us down.
             var root = new GameObject("TMSMultiplayer");
             DontDestroyOnLoad(root);
@@ -46,6 +53,7 @@ namespace TMSMultiplayer
             root.AddComponent<Session>();
             root.AddComponent<MultiplayerUI>();
             root.AddComponent<GameFixes>();
+            root.AddComponent<World.WorldSync>();
             root.AddComponent<Updater>().PluginPath = Info.Location;
 
             Log.LogInfo($"{Name} {Version} loaded. Press {MenuKey.Value} in game to open the multiplayer window.");

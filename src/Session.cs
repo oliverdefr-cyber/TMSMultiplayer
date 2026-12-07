@@ -98,6 +98,7 @@ namespace TMSMultiplayer
                 Lobby.SystemMessage += AddSystemLine;
                 Lobby.MembersChanged += OnMembersChanged;
                 Lobby.Left += ClearRemotes;
+                Lobby.Left += () => World.WorldSync.Instance?.OnLeftLobby();
 
                 _transport = new SteamTransport(id => Lobby.IsMember(id));
                 _transport.Received += OnReceived;
@@ -239,13 +240,23 @@ namespace TMSMultiplayer
                         if (text.Length > Protocol.MaxChatLength) text = text.Substring(0, Protocol.MaxChatLength);
                         AddLine(remote.Name, text);
                         break;
+
+                    case MsgType.WorldRequest:
+                    case MsgType.WorldBegin:
+                    case MsgType.WorldChunk:
+                    case MsgType.WorldAck:
+                    case MsgType.WorldDeny:
+                        World.WorldSync.Instance?.OnMessage(remote, (MsgType)data[1], r);
+                        break;
                 }
             }
         }
 
         // ---- chat log ---------------------------------------------------------------------------
 
-        private void AddSystemLine(string text) => AddLine(null, text);
+        public void AddSystemLine(string text) => AddLine(null, text);
+
+        public bool SendTo(CSteamID to, byte[] data, bool reliable) => Ready && _transport.Send(to, data, reliable);
 
         private void AddLine(string author, string text)
         {
