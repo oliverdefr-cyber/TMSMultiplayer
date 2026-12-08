@@ -104,18 +104,29 @@ namespace TMSMultiplayer.UI
             if (_open) _window = GUILayout.Window(WindowId, _window, DrawWindow, "TMS Multiplayer " + Plugin.Version);
             else DrawOverlay(s);
 
-            if (Updater.NoticeVisible) DrawUpdateNotice();
+            if (Updater.NoticeVisible) DrawBanner(12f, Updater.Notice);
+            if (_notice != null && Time.unscaledTime < _noticeUntil) DrawBanner(Screen.height * 0.3f, _notice);
         }
 
-        private static void DrawUpdateNotice()
+        private static string _notice;
+        private static float _noticeUntil;
+
+        /// <summary>Short message in the middle of the screen, e.g. why a button did nothing.</summary>
+        public static void ShowNotice(string text)
         {
-            var rect = new Rect(Screen.width / 2f - 300f, 12f, 600f, 26f);
+            _notice = text;
+            _noticeUntil = Time.unscaledTime + 4f;
+        }
+
+        private static void DrawBanner(float y, string text)
+        {
+            var rect = new Rect(Screen.width / 2f - 300f, y, 600f, 26f);
             var prev = GUI.color;
             GUI.color = new Color(0f, 0f, 0f, 0.7f);
             GUI.DrawTexture(rect, Texture2D.whiteTexture);
             GUI.color = Color.white;
             var style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter };
-            GUI.Label(rect, Updater.Notice, style);
+            GUI.Label(rect, text, style);
             GUI.color = prev;
         }
 
