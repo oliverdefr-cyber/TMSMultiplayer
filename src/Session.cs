@@ -248,6 +248,10 @@ namespace TMSMultiplayer
                     case MsgType.WorldDeny:
                         World.WorldSync.Instance?.OnMessage(remote, (MsgType)data[1], r);
                         break;
+
+                    case MsgType.PartState:
+                        Coop.PartSync.Instance?.OnMessage(remote, r);
+                        break;
                 }
             }
         }

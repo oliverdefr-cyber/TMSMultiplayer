@@ -17,6 +17,9 @@ namespace TMSMultiplayer.Net
         WorldChunk = 6,   // host -> client: transferId:int, index:int, length:int, bytes
         WorldAck = 7,     // client -> host: transferId:int, received:int (chunks received so far)
         WorldDeny = 8,    // host -> client: reason:string (client retries later)
+
+        // Shared repair (reliable, everyone -> everyone in the same world).
+        PartState = 9,    // kind:byte, tankId:int, tankMark:string, index:int, decimalSep:char, data:string
     }
 
     /// <summary>
@@ -25,7 +28,7 @@ namespace TMSMultiplayer.Net
     /// </summary>
     internal static class Protocol
     {
-        public const byte Version = 3; // 2: PlayerState carries an optional VehicleState. 3: world handoff
+        public const byte Version = 4; // 2: PlayerState carries an optional VehicleState. 3: world handoff. 4: part sync
         public const int MaxChatLength = 200;
 
         public static byte[] Build(MsgType type, System.Action<BinaryWriter> payload)

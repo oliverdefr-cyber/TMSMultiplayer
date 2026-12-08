@@ -1,0 +1,291 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using Com.DeGenerals.TankMechanicSimulator;
+using HarmonyLib;
+using TMSMultiplayer.Net;
+using TMSMultiplayer.Presence;
+using TMSMultiplayer.World;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace TMSMultiplayer.Coop
+{
+    /// <summary>
+    /// Shared repair: every part change one player makes shows up for everyone in the same world.
+    ///
+    /// The game already serializes a part's whole state into one save line whenever it changes
+    /// (Element.SaveThisElement -> SaveManager.SaveData), e.g. "Assembled_PaintToCamo_100_0_0_0_...=screws=prop".
+    /// We catch that line, send it, and the receiver feeds it to the game's own loader
+    /// (Element.LoadData + SetLoadedData), the same path a save load takes. Finishing a screw doesn't save
+    /// the part, so that triggers a save of its parent part ourselves. Hull pieces (UnInteractableElement:
+    /// cleaning stages) are sent in their own save format.
+    ///
+    /// Parts are addressed by tank id + mark + index in the tank's arrays, which are identical on every
+    /// machine because everyone loaded the same world.
+    /// </summary>
+    internal sealed class PartSync : MonoBehaviour
+    {
+        public static PartSync Instance { get; private set; }
+
+        private const byte KindElement = 1;
+        private const byte KindUnInteractable = 2;
+        private const float SettleAfterSceneLoad = 8f; // the level's own init flips thousands of states
+
+        /// <summary>True while applying a remote change: nothing we do then is sent back out.</summary>
+        private static bool _applying;
+        private static Element _savingElement;
+
+        private static readonly MethodInfo SaveOneElement = AccessTools.Method(typeof(SaveManager), "SaveOneElement");
+
+        private readonly Dictionary<Element, string> _pendingElements = new Dictionary<Element, string>();
+        private readonly HashSet<Element> _screwDirty = new HashSet<Element>();
+        private readonly HashSet<UnInteractableElement> _hullDirty = new HashSet<UnInteractableElement>();
+        private readonly List<Tank> _tanks = new List<Tank>();
+        private float _sceneLoadedAt;
+        private bool _patched;
+
+        public int Sent { get; private set; }
+        public int Applied { get; private set; }
+
+        private void Awake()
+        {
+            Instance = this;
+            SceneManager.sceneLoaded += (s, m) => { _sceneLoadedAt = Time.unscaledTime; _tanks.Clear(); ClearPending(); };
+            Patch();
+        }
+
+        // ---- Harmony hooks ------------------------------------------------------------------------
+
+        private void Patch()
+        {
+            var harmony = new Harmony(Plugin.Guid + ".partsync");
+            int ok = 0;
+            ok += TryPatch(harmony, AccessTools.Method(typeof(Element), "SaveThisElement"), nameof(SaveThisElementPrefix), nameof(SaveThisElementPostfix));
+            ok += TryPatch(harmony, AccessTools.Method(typeof(SaveManager), "SaveData"), null, nameof(SaveDataPostfix));
+            ok += TryPatch(harmony, AccessTools.Method(typeof(Screw), "FinishInteraction"), null, nameof(ScrewFinishedPostfix));
+            ok += TryPatch(harmony, AccessTools.Method(typeof(UnInteractableElement), "SwitchState"), null, nameof(HullChangedPostfix));
+            ok += TryPatch(harmony, AccessTools.Method(typeof(UnInteractableElement), "SwitchDirtState"), null, nameof(HullChangedPostfix));
+            _patched = ok == 5 && SaveOneElement != null;
+            if (_patched) Plugin.Log.LogInfo("Part sync hooks installed.");
+            else Plugin.Log.LogError($"Part sync disabled: only {ok}/5 hooks installed (game version changed?).");
+        }
+
+        private static int TryPatch(Harmony h, MethodInfo target, string prefix, string postfix)
+        {
+            if (target == null) return 0;
+            try
+            {
+                h.Patch(target,
+                    prefix: prefix == null ? null : new HarmonyMethod(typeof(PartSync), prefix),
+                    postfix: postfix == null ? null : new HarmonyMethod(typeof(PartSync), postfix));
+                return 1;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogError($"Patching {target.DeclaringType?.Name}.{target.Name} failed: {e.Message}");
+                return 0;
+            }
+        }
+
+        private static void SaveThisElementPrefix(Element __instance)
+        {
+            if (!_applying && Instance != null && Instance.Capturing) _savingElement = __instance;
+        }
+
+        private static void SaveThisElementPostfix() => _savingElement = null;
+
+        private static void SaveDataPostfix(string key, string dataToSave)
+        {
+            if (_savingElement != null && dataToSave != null) Instance._pendingElements[_savingElement] = dataToSave;
+        }
+
+        private static void ScrewFinishedPostfix(Screw __instance)
+        {
+            if (_applying || Instance == null || !Instance.Capturing) return;
+            var el = __instance.ParentElementReference;
+            if (el != null) Instance._screwDirty.Add(el);
+        }
+
+        private static void HullChangedPostfix(UnInteractableElement __instance)
+        {
+            if (_applying || Instance == null || !Instance.Capturing) return;
+            Instance._hullDirty.Add(__instance);
+        }
+
+        // ---- when to sync -------------------------------------------------------------------------
+
+        /// <summary>We are in a shared world: the host's own, or the host's copy on a client.</summary>
+        private static bool InSharedWorld
+        {
+            get
+            {
+                var s = Session.Instance;
+                if (s == null || !s.Ready || !s.Lobby.InLobby || !GameWorld.InGarage) return false;
+                return s.Lobby.IsHost || WorldSync.InHostWorld;
+            }
+        }
+
+        /// <summary>Echo test: our own changes loop back through the apply path.</summary>
+        private static bool Loopback => Session.Instance != null && Session.Instance.EchoEnabled && GameWorld.InGarage;
+
+        private bool Capturing => _patched && ((InSharedWorld && Session.Instance.Remotes.Count > 0) || Loopback)
+                                  && Time.unscaledTime - _sceneLoadedAt > SettleAfterSceneLoad
+                                  && !(GameManager.Instance != null && GameManager.Instance.IsBeingSavedOrLoaded);
+
+        private void ClearPending()
+        {
+            _pendingElements.Clear();
+            _screwDirty.Clear();
+            _hullDirty.Clear();
+        }
+
+        // ---- sending ------------------------------------------------------------------------------
+
+        private void LateUpdate()
+        {
+            if (!Capturing) { ClearPending(); return; }
+
+            // A finished screw: save its part ourselves (in memory only) so the hook above catches the line.
+            if (_screwDirty.Count > 0)
+            {
+                var sm = SaveManager.Instance;
+                foreach (var el in _screwDirty)
+                {
+                    if (el == null || _pendingElements.ContainsKey(el) || sm == null) continue;
+                    _savingElement = el;
+                    try { SaveOneElement.Invoke(sm, new object[] { el, false }); }
+                    catch (Exception e) { Plugin.Log.LogWarning("Saving part for sync failed: " + e.Message); }
+                    finally { _savingElement = null; }
+                }
+                _screwDirty.Clear();
+            }
+
+            foreach (var kv in _pendingElements)
+            {
+                var el = kv.Key;
+                if (el == null) continue;
+                var tank = el.TankReference;
+                int index = tank != null ? Array.IndexOf(tank.ElementArray, el) : -1;
+                if (index < 0) continue;
+                Send(KindElement, tank, index, kv.Value, el.name);
+            }
+            _pendingElements.Clear();
+
+            foreach (var hull in _hullDirty)
+            {
+                if (hull == null) continue;
+                var tank = hull.TankReference;
+                int index = tank != null ? Array.IndexOf(tank.UnInteractablesArray, hull) : -1;
+                if (index < 0) continue;
+                // Same layout as the game's own save line for these: state_dirtState_dirtProgress.
+                string data = hull.State + "_" + hull.CurrentDirtState + "_" + hull.DirtProgress.ToString(CultureInfo.CurrentCulture);
+                Send(KindUnInteractable, tank, index, data, hull.name);
+            }
+            _hullDirty.Clear();
+        }
+
+        private void Send(byte kind, Tank tank, int index, string data, string what)
+        {
+            var s = Session.Instance;
+            char sep = DecimalSeparator;
+            var msg = Protocol.Build(MsgType.PartState, w =>
+            {
+                w.Write(kind);
+                w.Write(tank.ID);
+                w.Write(tank.TankMarkString ?? "");
+                w.Write(index);
+                w.Write(sep);
+                w.Write(data);
+            });
+            if (InSharedWorld) foreach (var r in s.Remotes.Values) s.SendTo(r.Id, msg, true);
+            Sent++;
+            Plugin.Log.LogInfo($"Part sync: sent {tank.TankMarkString}#{tank.ID} {what} = {data}");
+
+            if (Loopback)
+            {
+                using (var r = new BinaryReader(new MemoryStream(msg), System.Text.Encoding.UTF8))
+                {
+                    r.ReadByte(); r.ReadByte(); // version, type
+                    Receive("Echo", r, loopback: true);
+                }
+            }
+        }
+
+        private static char DecimalSeparator => CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator is string s && s.Length == 1 ? s[0] : '.';
+
+        // ---- receiving ----------------------------------------------------------------------------
+
+        public void OnMessage(RemotePlayer from, BinaryReader r) => Receive(from.Name, r, loopback: false);
+
+        private void Receive(string fromName, BinaryReader r, bool loopback)
+        {
+            byte kind = r.ReadByte();
+            int tankId = r.ReadInt32();
+            string mark = r.ReadString();
+            int index = r.ReadInt32();
+            char sep = r.ReadChar();
+            string data = r.ReadString();
+
+            if (!_patched || !(loopback || InSharedWorld) || data.Length > 15000) return;
+
+            // Floats in these lines are written in the sender's locale ("0,5" vs "0.5"); the game parses with ours.
+            char mine = DecimalSeparator;
+            if (sep != mine && (sep == ',' || sep == '.') && (mine == ',' || mine == '.')) data = data.Replace(sep, mine);
+
+            var tank = FindTank(tankId, mark);
+            if (tank == null) { Plugin.Log.LogWarning($"Part sync: no tank {mark}#{tankId} here (from {fromName})."); return; }
+
+            _applying = true;
+            try
+            {
+                if (kind == KindElement)
+                {
+                    if (tank.ElementArray == null || index < 0 || index >= tank.ElementArray.Length) return;
+                    var el = tank.ElementArray[index];
+                    if (el == null) return;
+                    el.LoadData(data);
+                    el.SetLoadedData();
+                    SaveOneElement.Invoke(SaveManager.Instance, new object[] { el, false }); // keep our save in step
+                    Plugin.Log.LogInfo($"Part sync: {fromName} changed {mark}#{tankId} {el.name} = {data}");
+                }
+                else if (kind == KindUnInteractable)
+                {
+                    if (tank.UnInteractablesArray == null || index < 0 || index >= tank.UnInteractablesArray.Length) return;
+                    var hull = tank.UnInteractablesArray[index];
+                    if (hull == null) return;
+                    hull.LoadData(data);
+                    SaveManager.Instance.SaveUnInteractable(hull);
+                    Plugin.Log.LogInfo($"Part sync: {fromName} changed {mark}#{tankId} {hull.name} = {data}");
+                }
+                else return;
+                Applied++;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning($"Part sync: applying {mark}#{tankId}[{index}] from {fromName} failed: {e}");
+            }
+            finally
+            {
+                _applying = false;
+            }
+        }
+
+        private Tank FindTank(int id, string mark)
+        {
+            for (int pass = 0; pass < 2; pass++)
+            {
+                foreach (var t in _tanks)
+                    if (t != null && t.ID == id && t.TankMarkString == mark) return t;
+                if (pass == 0)
+                {
+                    _tanks.Clear();
+                    _tanks.AddRange(FindObjectsOfType<Tank>());
+                }
+            }
+            return null;
+        }
+    }
+}

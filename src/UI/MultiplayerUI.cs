@@ -211,6 +211,10 @@ namespace TMSMultiplayer.UI
             var world = World.WorldSync.Instance;
             if (world == null) return;
 
+            var parts = Coop.PartSync.Instance;
+            if (parts != null && (parts.Sent > 0 || parts.Applied > 0))
+                GUILayout.Label($"Part changes: {parts.Sent} sent, {parts.Applied} received");
+
             if (s.Lobby.IsHost)
             {
                 var status = world.HostStatus;
