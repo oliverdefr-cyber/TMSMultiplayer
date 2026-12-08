@@ -43,6 +43,8 @@ namespace TMSMultiplayer.Coop
         private readonly Dictionary<Element, string> _pendingElements = new Dictionary<Element, string>();
         private readonly HashSet<Element> _screwDirty = new HashSet<Element>();
         private readonly HashSet<UnInteractableElement> _hullDirty = new HashSet<UnInteractableElement>();
+        private readonly HashSet<TankModule> _moduleDirty = new HashSet<TankModule>();
+        private const byte KindModule = 3;
         private readonly List<Tank> _tanks = new List<Tank>();
         private float _sceneLoadedAt;
         private bool _patched;
@@ -68,9 +70,23 @@ namespace TMSMultiplayer.Coop
             ok += TryPatch(harmony, AccessTools.Method(typeof(Screw), "FinishInteraction"), null, nameof(ScrewFinishedPostfix));
             ok += TryPatch(harmony, AccessTools.Method(typeof(UnInteractableElement), "SwitchState"), null, nameof(HullChangedPostfix));
             ok += TryPatch(harmony, AccessTools.Method(typeof(UnInteractableElement), "SwitchDirtState"), null, nameof(HullChangedPostfix));
-            _patched = ok == 5 && SaveOneElement != null;
+            ok += TryPatch(harmony, AccessTools.Method(typeof(TankModule), "OnManageStand"), nameof(ModuleStandPrefix), nameof(ModuleStandPostfix));
+            _patched = ok == 6 && SaveOneElement != null;
             if (_patched) Plugin.Log.LogInfo("Part sync hooks installed.");
-            else Plugin.Log.LogError($"Part sync disabled: only {ok}/5 hooks installed (game version changed?).");
+            else Plugin.Log.LogError($"Part sync disabled: only {ok}/6 hooks installed (game version changed?).");
+        }
+
+        // Engine/turret to a stand and back. OnManageStand calls itself for the turret interior; only the
+        // outermost call is sent, the receiver's game repeats the nested one on its own.
+        private static int _standDepth;
+
+        private static void ModuleStandPrefix() => _standDepth++;
+
+        private static void ModuleStandPostfix(TankModule __instance)
+        {
+            _standDepth--;
+            if (_standDepth > 0 || _applying || Instance == null || !Instance.Capturing || __instance == null) return;
+            Instance._moduleDirty.Add(__instance);
         }
 
         private static int TryPatch(Harmony h, MethodInfo target, string prefix, string postfix)
@@ -140,6 +156,7 @@ namespace TMSMultiplayer.Coop
             _pendingElements.Clear();
             _screwDirty.Clear();
             _hullDirty.Clear();
+            _moduleDirty.Clear();
         }
 
         // ---- sending ------------------------------------------------------------------------------
@@ -185,6 +202,20 @@ namespace TMSMultiplayer.Coop
                 Send(KindUnInteractable, tank, index, data, hull.name);
             }
             _hullDirty.Clear();
+
+            foreach (var module in _moduleDirty)
+            {
+                if (module == null) continue;
+                var tank = module.ParentTankReference;
+                int index = tank != null ? Array.IndexOf(tank.TankModuleArray, module) : -1;
+                if (index < 0) continue;
+                // Final placement: "OnStand_<standId>" or "Inside_-1".
+                var stand = module.OccupiedStand;
+                bool onStand = module.CurrentState == ModuleState.OnStand && stand != null;
+                string data = (onStand ? ModuleState.OnStand : ModuleState.Inside) + "_" + (onStand ? stand.ID : -1);
+                Send(KindModule, tank, index, data, module.name);
+            }
+            _moduleDirty.Clear();
         }
 
         private void Send(byte kind, Tank tank, int index, string data, string what)
@@ -260,6 +291,13 @@ namespace TMSMultiplayer.Coop
                     SaveManager.Instance.SaveUnInteractable(hull);
                     Plugin.Log.LogInfo($"Part sync: {fromName} changed {mark}#{tankId} {hull.name} = {data}");
                 }
+                else if (kind == KindModule)
+                {
+                    if (tank.TankModuleArray == null || index < 0 || index >= tank.TankModuleArray.Length) return;
+                    var module = tank.TankModuleArray[index];
+                    if (module == null || !ApplyModule(module, data)) return;
+                    Plugin.Log.LogInfo($"Part sync: {fromName} moved {mark}#{tankId} {module.name} = {data}");
+                }
                 else return;
                 Applied++;
             }
@@ -271,6 +309,31 @@ namespace TMSMultiplayer.Coop
             {
                 _applying = false;
             }
+        }
+
+        /// <summary>Puts a module where the sender has it, the same calls the game makes (load / freeing a stand).</summary>
+        private static bool ApplyModule(TankModule module, string data)
+        {
+            var parts = data.Split('_');
+            if (parts.Length != 2 || !int.TryParse(parts[1], out int standId)) return false;
+            bool toStand = parts[0] == ModuleState.OnStand.ToString();
+
+            if (toStand)
+            {
+                var wm = WarehouseManager.Instance;
+                if (wm == null) return false;
+                var stand = wm.GetStandByID(module.IsEngine ? WarehouseStandType.Engine : WarehouseStandType.Turret, standId);
+                if (stand == null) { Plugin.Log.LogWarning($"Part sync: stand {standId} not found for {module.name}."); return false; }
+                if (module.CurrentState == ModuleState.OnStand && module.OccupiedStand == stand) return true;
+                module.OnManageStand(false, stand, true, true);
+            }
+            else
+            {
+                if (module.CurrentState != ModuleState.OnStand) return true;
+                module.OnManageStand(true, null, false, true);
+            }
+            SaveManager.Instance.SaveTankModule(module);
+            return true;
         }
 
         private Tank FindTank(int id, string mark)
