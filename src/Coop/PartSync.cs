@@ -333,6 +333,13 @@ namespace TMSMultiplayer.Coop
                 module.OnManageStand(true, null, false, true);
             }
             SaveManager.Instance.SaveTankModule(module);
+
+            // What WarehouseManager._RepositionCoroutine does right after its own OnManageStand: without the
+            // occlusion rebuild the module's parts stay culled at their old spot (invisible until hovered).
+            try { GameManager.Instance?.DamageManagerReference?.UpdateBulletMark(); }
+            catch (Exception e) { Plugin.Log.LogDebug("UpdateBulletMark after module move failed: " + e.Message); }
+            try { OcclusionCulling.ReInit(); }
+            catch (Exception e) { Plugin.Log.LogWarning("Occlusion rebuild after module move failed: " + e.Message); }
             return true;
         }
 

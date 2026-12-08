@@ -12,7 +12,7 @@ namespace TMSMultiplayer
     {
         public const string Guid = "tmsmp.multiplayer";
         public const string Name = "TMS Multiplayer";
-        public const string Version = "0.5.0";
+        public const string Version = "0.5.1";
 
         internal static ManualLogSource Log;
         internal static ConfigEntry<KeyCode> MenuKey;
