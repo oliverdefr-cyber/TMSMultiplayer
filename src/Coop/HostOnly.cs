@@ -36,6 +36,9 @@ namespace TMSMultiplayer.Coop
             (typeof(PropUIManager), "OnClickSummaryAccept", "selling items"),
             (typeof(PropCategoryGUIItem), "OnClickSellAll", "selling items"),
 
+            // Upgrades (reputation)
+            (typeof(UpgradeUIManager), "OnClickUnlockUpgrade", "unlocking upgrades"),
+
             // Money and contracts
             (typeof(BankManager), "OnClickTakeLoan", "taking loans"),
             (typeof(BankManager), "OnClickPayOffLoan", "paying off loans"),

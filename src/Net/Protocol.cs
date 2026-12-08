@@ -20,6 +20,7 @@ namespace TMSMultiplayer.Net
 
         // Shared repair (reliable, everyone -> everyone in the same world).
         PartState = 9,    // kind:byte, tankId:int, tankMark:string, index:int, decimalSep:char, data:string
+        UpgradeUnlocked = 10, // host -> guests: upgradeId:int, groupType:int
     }
 
     /// <summary>

@@ -252,6 +252,10 @@ namespace TMSMultiplayer
                     case MsgType.PartState:
                         Coop.PartSync.Instance?.OnMessage(remote, r);
                         break;
+
+                    case MsgType.UpgradeUnlocked:
+                        Coop.ProfileSync.OnUpgradeMessage(remote, r);
+                        break;
                 }
             }
         }

@@ -56,6 +56,7 @@ namespace TMSMultiplayer
             root.AddComponent<World.WorldSync>();
             root.AddComponent<Coop.PartSync>();
             Coop.HostOnly.Patch();
+            Coop.ProfileSync.Patch();
             root.AddComponent<Updater>().PluginPath = Info.Location;
 
             Log.LogInfo($"{Name} {Version} loaded. Press {MenuKey.Value} in game to open the multiplayer window.");
