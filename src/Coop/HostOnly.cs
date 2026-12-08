@@ -28,6 +28,8 @@ namespace TMSMultiplayer.Coop
             // Storage, crafting, props
             (typeof(StorageManager), "OnClickSell", "selling parts"),
             (typeof(StorageManager), "OnClickRecycle", "recycling parts"),
+            (typeof(StorageManager), "OnClickOutsourceRepairs", "paying for repairs"),
+            (typeof(StorageManager), "OnClickProceed", "paying for repairs"),
             (typeof(CraftingUIManager), "OnClickCraftElements", "crafting"),
             (typeof(CraftingUIManager), "OnClickBuildTankSummaryAccept", "crafting"),
             (typeof(PropUIManager), "OnClickSellItem", "selling items"),

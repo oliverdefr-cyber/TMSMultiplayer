@@ -256,6 +256,10 @@ namespace TMSMultiplayer
                     case MsgType.UpgradeUnlocked:
                         Coop.ProfileSync.OnUpgradeMessage(remote, r);
                         break;
+
+                    case MsgType.StorageState:
+                        Coop.StorageSync.Instance?.OnSnapshot(remote, r);
+                        break;
                 }
             }
         }

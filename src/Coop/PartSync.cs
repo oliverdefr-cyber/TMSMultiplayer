@@ -74,6 +74,25 @@ namespace TMSMultiplayer.Coop
             _patched = ok == 6 && SaveOneElement != null;
             if (_patched) Plugin.Log.LogInfo("Part sync hooks installed.");
             else Plugin.Log.LogError($"Part sync disabled: only {ok}/6 hooks installed (game version changed?).");
+
+            // Optional: which storage slot a mounted part came from, so the host can take it out of its storage.
+            if (TryPatch(harmony, AccessTools.Method(typeof(PlayerProfile), "OnElementAssembled"), nameof(ElementAssembledPrefix), null) == 0)
+                Plugin.Log.LogWarning("Part sync: storage slot tracking unavailable; the host will match mounted parts by name.");
+        }
+
+        /// <summary>Storage slot a part was mounted from: list key ("" = loose parts), index, part name.</summary>
+        private sealed class StorageSource { public string Key; public int Index; public string Name; }
+
+        private static StorageSource _mountStash;
+        private readonly Dictionary<Element, StorageSource> _mountFrom = new Dictionary<Element, StorageSource>();
+
+        // Element.SwitchElementState(Assembled, informProfile) calls this, then SaveThisElement on the same part.
+        private static void ElementAssembledPrefix(ElementInfo __0)
+        {
+            _mountStash = null;
+            if (_applying || Instance == null || !Instance.Capturing || __0 == null) return;
+            if (StorageSync.Locate(__0, out var key, out var index))
+                _mountStash = new StorageSource { Key = key, Index = index, Name = __0.GameObjectName };
         }
 
         // Engine/turret to a stand and back. OnManageStand calls itself for the turret interior; only the
@@ -108,7 +127,11 @@ namespace TMSMultiplayer.Coop
 
         private static void SaveThisElementPrefix(Element __instance)
         {
-            if (!_applying && Instance != null && Instance.Capturing) _savingElement = __instance;
+            if (!_applying && Instance != null && Instance.Capturing)
+            {
+                _savingElement = __instance;
+                if (_mountStash != null) { Instance._mountFrom[__instance] = _mountStash; _mountStash = null; }
+            }
         }
 
         private static void SaveThisElementPostfix() => _savingElement = null;
@@ -157,6 +180,8 @@ namespace TMSMultiplayer.Coop
             _screwDirty.Clear();
             _hullDirty.Clear();
             _moduleDirty.Clear();
+            _mountFrom.Clear();
+            _mountStash = null;
         }
 
         // ---- sending ------------------------------------------------------------------------------
@@ -187,9 +212,11 @@ namespace TMSMultiplayer.Coop
                 var tank = el.TankReference;
                 int index = tank != null ? Array.IndexOf(tank.ElementArray, el) : -1;
                 if (index < 0) continue;
-                Send(KindElement, tank, index, kv.Value, el.name);
+                _mountFrom.TryGetValue(el, out var source);
+                Send(KindElement, tank, index, kv.Value, el.name, source);
             }
             _pendingElements.Clear();
+            _mountFrom.Clear();
 
             foreach (var hull in _hullDirty)
             {
@@ -218,7 +245,7 @@ namespace TMSMultiplayer.Coop
             _moduleDirty.Clear();
         }
 
-        private void Send(byte kind, Tank tank, int index, string data, string what)
+        private void Send(byte kind, Tank tank, int index, string data, string what, StorageSource source = null)
         {
             var s = Session.Instance;
             char sep = DecimalSeparator;
@@ -230,6 +257,13 @@ namespace TMSMultiplayer.Coop
                 w.Write(index);
                 w.Write(sep);
                 w.Write(data);
+                // Optional trailer (older versions stop reading before it): the storage slot a part was mounted from.
+                if (source != null)
+                {
+                    w.Write(source.Key ?? "");
+                    w.Write(source.Index);
+                    w.Write(source.Name ?? "");
+                }
             });
             if (InSharedWorld) foreach (var r in s.Remotes.Values) s.SendTo(r.Id, msg, true);
             Sent++;
@@ -259,6 +293,14 @@ namespace TMSMultiplayer.Coop
             int index = r.ReadInt32();
             char sep = r.ReadChar();
             string data = r.ReadString();
+            string srcKey = null, srcName = null;
+            int srcIndex = -1;
+            if (r.BaseStream.Position < r.BaseStream.Length)
+            {
+                srcKey = r.ReadString();
+                srcIndex = r.ReadInt32();
+                srcName = r.ReadString();
+            }
 
             if (!_patched || !(loopback || InSharedWorld) || data.Length > 15000) return;
 
@@ -277,10 +319,16 @@ namespace TMSMultiplayer.Coop
                     if (tank.ElementArray == null || index < 0 || index >= tank.ElementArray.Length) return;
                     var el = tank.ElementArray[index];
                     if (el == null) return;
+                    var before = el.CurrentState;
                     el.LoadData(data);
                     el.SetLoadedData();
                     SaveOneElement.Invoke(SaveManager.Instance, new object[] { el, false }); // keep our save in step
                     Plugin.Log.LogInfo($"Part sync: {fromName} changed {mark}#{tankId} {el.name} = {data}");
+
+                    // Storage is the host's: a part a guest took off goes into it, one a guest mounted comes out.
+                    var s = Session.Instance;
+                    if (!loopback && s != null && s.Lobby.IsHost)
+                        StorageSync.Instance?.HostOnGuestPartChange(el, before, srcKey, srcIndex, srcName, fromName);
                 }
                 else if (kind == KindUnInteractable)
                 {
